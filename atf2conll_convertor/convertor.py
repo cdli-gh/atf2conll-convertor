@@ -29,10 +29,17 @@ def is_number(s):
 
 
 class ATFCONLConvertor:
-    def __init__(self, inputFile, verbose):
-        self.inputFileName = inputFile
-        self.outfolder = os.path.join(os.path.dirname(self.inputFileName), OUTPUT_FOLDER)
+    def __init__(self, inputFile=None, verbose=False):
+        """
+        :param inputFile: the ATF file read by convert(). It can be left out
+            when the ATF comes from convert_stream() or convert_to_string().
+        """
+        self.inputFileName = inputFile if inputFile is not None else '<stream>'
+        self.outfolder = os.path.join(os.path.dirname(inputFile or ''), OUTPUT_FOLDER)
         self.verbose = verbose
+        # Collects the CoNLL of finished texts in convert_to_string(), instead
+        # of writing them to files.
+        self.__collected = None
         self.__reset__()
 
     def __reset__(self):
@@ -44,23 +51,63 @@ class ATFCONLConvertor:
 
     def convert(self):
         if self.verbose:
-            click.echo('Info: Reading file {0}.'.format(self.inputFileName))
+            click.echo('Info: Reading file {0}.'.format(self.inputFileName), err=True)
         with codecs.open(self.inputFileName, 'r', 'utf-8') as openedFile:
-            for (i, line) in enumerate(openedFile):
-                self.__parse(i, line.strip())
+            self.convert_stream(openedFile)
+
+    def convert_stream(self, stream, name=None):
+        """Parse ATF from ``stream``, any iterable of lines (an open file, ``sys.stdin``, ``io.StringIO``).
+
+        As with convert(), each text is finished when the next one starts, and
+        the last one is left in ``self.tokens`` for write2file() or to_string().
+
+        :param name: what to call the input in messages, e.g. ``<stdin>``.
+        """
+        if name is not None:
+            self.inputFileName = name
+        for (i, line) in enumerate(stream):
+            self.__parse(i, line.strip())
+
+    def convert_to_string(self, stream, name=None):
+        """Convert all the texts in ``stream`` and return their CoNLL as one string.
+
+        Nothing is written to files.
+        """
+        self.__collected = []
+        try:
+            self.convert_stream(stream, name)
+            if len(self.tokens) > 0:
+                self.__collected.append(self.to_string())
+            return ''.join(self.__collected)
+        finally:
+            self.__collected = None
+
+    def to_string(self):
+        """The CoNLL for the current text, as write2file() writes it."""
+        self.__check_unique_ids()
+        lines = ["#new_text=" + self.outputFilename + "\n",
+                 "# ID\tFORM\tSEGM\tXPOSTAG\tHEAD\tDEPREL\tMISC\n"]
+        lines.extend(tok[0] + '\t' + tok[1] + '\n' for tok in self.tokens)
+        return ''.join(lines)
 
     def write2file(self):
+        outfile_name = os.path.join(self.outfolder, self.outputFilename + ".conll")
+        with codecs.open(outfile_name, 'w+', 'utf-8') as outputFile:
+            outputFile.write(self.to_string())
+
+    def __check_unique_ids(self):
         IDlist = list(map(lambda x: x[0], self.tokens))
         if len(IDlist) != len(set(IDlist)):
             click.echo(
                 'Error: File {0}, Text {1} : IDs generated are not unique'.format(self.inputFileName,
-                                                                                  self.outputFilename))
-        outfile_name = os.path.join(self.outfolder, self.outputFilename + ".conll")
-        with codecs.open(outfile_name, 'w+', 'utf-8') as outputFile:
-            outputFile.writelines("#new_text=" + self.outputFilename + "\n")
-            outputFile.writelines("# ID\tFORM\tSEGM\tXPOSTAG\tHEAD\tDEPREL\tMISC\n")
-            for tok in self.tokens:
-                outputFile.writelines(tok[0] + '\t' + tok[1] + '\n')
+                                                                                  self.outputFilename),
+                err=True)
+
+    def __finish_text(self):
+        if self.__collected is not None:
+            self.__collected.append(self.to_string())
+        else:
+            self.write2file()
 
     def __clean(self, tokenList):
         """Drop the words of an inline ($ ... $) structure description.
@@ -88,7 +135,7 @@ class ATFCONLConvertor:
             pass
         elif line[0] == "&":
             if len(self.tokens) > 0:
-                self.write2file()
+                self.__finish_text()
             self.__reset__()
             firstword = tokenizedLine[0].lstrip("&")
             self.outputFilename = firstword
@@ -132,7 +179,8 @@ class ATFCONLConvertor:
                 if self.verbose:
                     click.echo(
                         'Warning: File {0}, Linenumber {1} : Unrecognized @ in {2}'.format(self.inputFileName,
-                                                                                           linenumber, line))
+                                                                                           linenumber, line),
+                        err=True)
         elif line[0] != "#" and is_number(line[0]):
             linenumber = tokenizedLine[0].rstrip(".")
             # a removed structure description leaves an empty token behind

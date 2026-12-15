@@ -24,13 +24,20 @@ def check_and_process(pathname, verbose=False):
 
 
 @click.command()
-@click.option('--input_path', '-i', type=click.Path(exists=True, writable=True), prompt=True, required=True,
-              help='Input the file/folder name.')
+@click.option('--input_path', '-i', type=click.Path(exists=True, writable=True, allow_dash=True), prompt=True,
+              required=True,
+              help='Input the file/folder name, or - to read ATF from standard input '
+                   'and write CoNLL to standard output.')
 @click.option('-v', '--verbose', default=False, required=False, is_flag=True, help='Enables verbose mode')
 @click.version_option()
 def main(input_path, verbose):
     """My Tool does one work, and one work well."""
-    if os.path.isdir(input_path):
+    if input_path == '-':
+        convertor = ATFCONLConvertor(verbose=verbose)
+        with click.open_file('-', 'r', encoding='utf-8') as stdin:
+            conll = convertor.convert_to_string(stdin, name='<stdin>')
+        click.echo(conll, nl=False)
+    elif os.path.isdir(input_path):
         with click.progressbar(os.listdir(input_path), label='Info: Converting the files') as bar:
             for f in bar:
                 pathname = os.path.join(input_path, f)
