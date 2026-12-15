@@ -134,11 +134,27 @@ To run it on folder:
 
     $ atf2conll -i ./resources
 
+To read ATF from standard input and write the CoNLL of every text to standard output, use `-` as the path. Nothing is written to files, and the tool's messages go to standard error:
+
+    $ cat ./resources/input.atf | atf2conll -i - > texts.conll
+
 To see the console messages of the tool, use --verbose switch
 
     $ atf2conll -i ./resources  --verbose
 
-If you don't give arguments, it will prompt for the path.  
+If you don't give arguments, it will prompt for the path.
+
+## Using it from Python
+
+```python
+import io
+from atf2conll_convertor.convertor import ATFCONLConvertor
+
+atf = io.StringIO("&P000001 = Test\n@tablet\n@obverse\n1. lugal e2\n")
+conll = ATFCONLConvertor().convert_to_string(atf)  # the CoNLL of every text, as one string
+```
+
+`convert_stream(stream)` parses ATF from any iterable of lines (an open file, `sys.stdin`, …) and leaves the last text in the convertor, `to_string()` returns the CoNLL of that text, and `write2file()` writes it to `output/<text>.conll` next to the input file, as `convert()` does.  
 
 
 
